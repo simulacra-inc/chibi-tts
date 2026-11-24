@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chibi-tts"
+version = "0.1.0"
+description = "A small Japanese speech synthesizer: text to 24 kHz audio, with chibi-yomi deciding readings and accents"
+readme = "README.md"
+authors = [{ name = "Sakasegawa" }, { name = "Muhammed Nazeem" }]
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = ["torch>=2.4,<3", "numpy>=1.24,<3", "soundfile>=0.12,<1", "safetensors>=0.4", "chibi-yomi"]
+
+[project.optional-dependencies]
+# Teacher data, features, annotations and adding a voice.
+data = ["librosa>=0.10.2,<1", "torchfcpe>=0.0.4", "transformers>=4.40,<5", "torchaudio>=2.1,<3", "scipy>=1.10,<2",
+        "huggingface-hub>=0.34,<2"]
+modal = ["modal>=1.6"]
+evaluate = ["faster-whisper>=1.0,<2", "librosa>=0.10.2,<1", "scipy>=1.10,<2"]
+
+[project.scripts]
+chibi-tts = "chibi_tts.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "chibi-tts[data,modal]"]
+
+[tool.uv.sources]
+chibi-yomi = { git = "ssh://git@github.com/simulacra-inc/chibi-yomi.git" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+chibi_tts = ["corpus/texts.jsonl", "corpus/LICENSE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
