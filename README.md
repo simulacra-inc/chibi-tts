@@ -115,6 +115,9 @@ uv run chibi-tts add-voice --voice me --reference me.wav --base base/ --work wor
     --yomi chibi-yomi-base --yomi-words words.tsv
 ```
 
+To run a model you trained, or one with a voice you added, in the browser, convert it and load it with
+[chibi-runtime](https://github.com/simulacra-inc/chibi-runtime#your-own-model).
+
 ## Acknowledgements
 
 - The code began from [tiny-voca](https://github.com/n4ze3m/tiny-voca) (Apache-2.0) by Muhammed Nazeem (n4ze3m).
