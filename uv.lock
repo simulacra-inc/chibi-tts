@@ -730,7 +730,7 @@ dev = [
 [[package]]
 name = "chibi-yomi"
 version = "0.1.0"
-source = { git = "ssh://git@github.com/simulacra-inc/chibi-yomi.git#339d72e56eb32a6aafcf0d055e4b6f154f87c360" }
+source = { git = "ssh://git@github.com/simulacra-inc/chibi-yomi.git#d288b12e09e1121acf4976894041ff1a7b8344a5" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
