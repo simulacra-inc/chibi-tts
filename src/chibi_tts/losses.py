@@ -226,13 +226,27 @@ def teacher_probability(step, hold, ramp, final):
     return 1.0 if step < hold else max(final, 1.0 - (1.0 - final) * (step - hold) / max(ramp, 1))
 
 
-def optimize_step(system, critics, optimizer, critic_optimizer, batch, step, recipe):
-    weights = recipe["weights"]
+def set_learning_rates(optimizer, critic_optimizer, step, recipe):
     start = (recipe.get("branched_from") or {}).get("step", 0)
     for group in optimizer.param_groups:
         group["lr"] = learning_rate(step, recipe["learning_rate"], recipe["warmup"], recipe["lr_half_life"], start)
     for group in critic_optimizer.param_groups:
         group["lr"] = learning_rate(step, recipe["learning_rate"], 1, recipe["lr_half_life"], start)
+
+
+def gan_scale(reconstruction, gan, wave, index, step, recipe):
+    """Scale the GAN term so that its gradient at the waveform, inside the windows the critics saw, is gan_ratio times
+    the reconstruction gradient. Fixed weights left it under 1%."""
+    reconstruction_gradient = torch.autograd.grad(reconstruction, wave, retain_graph=True)[0].gather(1, index)
+    gan_gradient = torch.autograd.grad(gan, wave, retain_graph=True)[0].gather(1, index)
+    ramp = min(1.0, (step - recipe["gan_start"] + 1) / max(recipe["gan_ramp"], 1))
+    scale = (recipe["gan_ratio"] * ramp * reconstruction_gradient.norm() / gan_gradient.norm().clamp_min(1e-12))
+    return scale.clamp(max=recipe["gan_scale_max"]).detach()
+
+
+def optimize_step(system, critics, optimizer, critic_optimizer, batch, step, recipe):
+    weights = recipe["weights"]
+    set_learning_rates(optimizer, critic_optimizer, step, recipe)
     optimizer.zero_grad(set_to_none=True)
     probability = teacher_probability(step, recipe["teacher_hold"], recipe["teacher_ramp"], recipe["teacher_final"])
     loss, metrics, auxiliary = system.objective(batch, probability, weights)
@@ -250,13 +264,7 @@ def optimize_step(system, critics, optimizer, critic_optimizer, batch, step, rec
                 real_features = critics(real)
             adversarial, matching = generator_gan_loss(real_features, critics(fake))
             gan = adversarial + recipe["feature_matching"] * matching
-            # Scale the GAN term so that its gradient at the waveform, inside the windows the critics
-            # saw, is gan_ratio times the reconstruction gradient. Fixed weights left it under 1%.
-            reconstruction_gradient = torch.autograd.grad(auxiliary["reconstruction"], wave, retain_graph=True)[0].gather(1, index)
-            gan_gradient = torch.autograd.grad(gan, wave, retain_graph=True)[0].gather(1, index)
-            ramp = min(1.0, (step - recipe["gan_start"] + 1) / max(recipe["gan_ramp"], 1))
-            scale = (recipe["gan_ratio"] * ramp * reconstruction_gradient.norm() / gan_gradient.norm().clamp_min(1e-12))
-            scale = scale.clamp(max=recipe["gan_scale_max"]).detach()
+            scale = gan_scale(auxiliary["reconstruction"], gan, wave, index, step, recipe)
             loss = loss + scale * gan
             metrics.update(discriminator=d_loss, adversarial=adversarial, feature_matching=matching, gan_scale=scale)
             loss.backward()
@@ -268,3 +276,59 @@ def optimize_step(system, critics, optimizer, critic_optimizer, batch, step, rec
     optimizer.step()
     return {**{k: float(v.detach()) for k, v in metrics.items()}, "loss": float(loss.detach()), "grad_norm": float(grad),
             "frames": int(batch["frame_lengths"].sum()), "utterances": len(batch["frame_lengths"])}
+
+
+GAN_METRICS = ("discriminator", "adversarial", "feature_matching", "gan_scale")
+
+
+def accumulate_step(system, critics, optimizer, critic_optimizer, parts, step, recipe):
+    """``optimize_step`` on one batch given as ``parts``, each small enough for memory, whose gradients are summed
+    before the update. A part's terms count by its share of the batch's frames and its critic terms by its share of
+    the utterances, which gives the whole batch's gradient when the parts are alike. Two things differ from
+    ``optimize_step``: the generator meets the critics before this step's update of them, since updating them first
+    would need every part's graph kept at once, and each part sets the GAN term's scale from its own gradients."""
+    weights = recipe["weights"]
+    set_learning_rates(optimizer, critic_optimizer, step, recipe)
+    optimizer.zero_grad(set_to_none=True)
+    critic_optimizer.zero_grad(set_to_none=True)
+    probability = teacher_probability(step, recipe["teacher_hold"], recipe["teacher_ramp"], recipe["teacher_final"])
+    hop = system.model.config.hop
+    frames = sum(int(part["frame_lengths"].sum()) for part in parts)
+    utterances = sum(len(part["frame_lengths"]) for part in parts)
+    # The windows are as long as the whole batch's would be.
+    crop = min(recipe["crop_samples"], min(int(part["frame_lengths"].min()) for part in parts) * hop)
+    adversarial_phase = step >= recipe["gan_start"]
+    totals = {}
+    for part in parts:
+        share, count = int(part["frame_lengths"].sum()) / frames, len(part["frame_lengths"]) / utterances
+        loss, metrics, auxiliary = system.objective(part, probability, weights)
+        loss = share * loss
+        if adversarial_phase:
+            wave = auxiliary["wave"]
+            fake, real, index = crops(wave, part["wave"], part["frame_lengths"] * hop, crop, recipe["crops"])
+            d_loss = discriminator_loss(critics(real), critics(fake.detach()))
+            (count * d_loss).backward()
+            critics.requires_grad_(False)
+            try:
+                with torch.no_grad():
+                    real_features = critics(real)
+                adversarial, matching = generator_gan_loss(real_features, critics(fake))
+                gan = count * (adversarial + recipe["feature_matching"] * matching)
+                scale = gan_scale(share * auxiliary["reconstruction"], gan, wave, index, step, recipe)
+                loss = loss + scale * gan
+                metrics.update(discriminator=d_loss, adversarial=adversarial, feature_matching=matching, gan_scale=scale)
+                loss.backward()
+            finally:
+                critics.requires_grad_(True)
+        else:
+            loss.backward()
+        for key, value in metrics.items():
+            totals[key] = totals.get(key, 0.0) + (count if key in GAN_METRICS else share) * float(value.detach())
+        totals["loss"] = totals.get("loss", 0.0) + float(loss.detach())
+        del loss, metrics, auxiliary
+    if adversarial_phase:
+        nn.utils.clip_grad_norm_(critics.parameters(), 10, error_if_nonfinite=True)
+        critic_optimizer.step()
+    grad = nn.utils.clip_grad_norm_(system.parameters(), recipe["grad_clip"], error_if_nonfinite=True)
+    optimizer.step()
+    return {**totals, "grad_norm": float(grad), "frames": frames, "utterances": utterances}

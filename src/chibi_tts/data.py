@@ -155,3 +155,18 @@ class BucketSampler:
     def load_state(self, state):
         self.generator.set_state(state["generator"].cpu())
         self.pending = [list(b) for b in state["pending"]]
+
+
+def split_batch(batch, lengths, frame_budget):
+    """``batch`` in parts of utterances next to each other in length, each at most ``frame_budget`` padded frames
+    (one part when the budget is None or the batch fits)."""
+    if frame_budget is None:
+        return [list(batch)]
+    parts, current = [], []
+    for index in sorted(batch, key=lambda i: lengths[i]):
+        if current and (len(current) + 1) * lengths[index] > frame_budget:
+            parts.append(current)
+            current = []
+        current.append(index)
+    parts.append(current)
+    return parts

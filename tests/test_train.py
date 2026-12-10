@@ -1,6 +1,7 @@
 """Training runs through the command: resuming, and starting from another run's state with a voice added."""
 import dataclasses
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -78,6 +79,20 @@ def test_a_resumed_run_is_the_run_that_was_not_stopped_and_a_run_may_add_voices(
     failed = run(*more, "--config", tmp_path / "added.json", "--output", tmp_path / "swapped", "--steps", 5, "--init-from",
                  tmp_path / "resumed/last.pt", fails=True)
     assert "only add voices after the existing ones" in failed.stderr
+
+
+def test_a_run_whose_batches_are_split_for_memory_trains_through_the_adversarial_phase(tmp_path):
+    c = small_config()
+    # Each utterance has about 60 frames, so a batch of two goes in two parts.
+    for name, value in (("config.json", c.to_dict()), ("identity.json", IDENTITY), ("recipe.json", {**RECIPE, "micro_batch_frames": 70})):
+        (tmp_path / name).write_text(json.dumps(value))
+    run("--train", write_annotations(tmp_path, c, "train"), "--validation", write_annotations(tmp_path, c, "validation"),
+        "--config", tmp_path / "config.json", "--identity", tmp_path / "identity.json", "--recipe", tmp_path / "recipe.json",
+        "--output", tmp_path / "run", "--steps", 3)
+    record = json.loads((tmp_path / "run/metrics.jsonl").read_text().splitlines()[-1])
+    assert math.isfinite(record["discriminator"]) and math.isfinite(record["loss"])
+    state = torch.load(tmp_path / "run/last.pt", weights_only=True)
+    assert all(torch.isfinite(value).all() for value in state["system"].values())
 
 
 @pytest.mark.parametrize("arguments", [["--voices", "a,b"], ["--identity", "identity.json"],

@@ -28,18 +28,19 @@ import torch
 
 from . import config as checkpoint
 from .config import Config, source
-from .data import AnnotatedDataset, BucketSampler, collate
-from .losses import WEIGHTS, Discriminators, TrainingSystem, optimize_step
+from .data import AnnotatedDataset, BucketSampler, collate, split_batch
+from .losses import WEIGHTS, Discriminators, TrainingSystem, accumulate_step, optimize_step
 from .model import ChibiTTS
 from .text import annotation_identity
 
 TRAINING_FORMAT = 1
 IDENTITY_KEYS = ("name", "version", "license", "data")
-# The recipe of the published model (run main-l1 and the run it started from).
+# The recipe of the published model (run main-l1 and the run it started from). micro_batch_frames splits each batch
+# into parts of at most that many padded frames whose gradients are summed (losses.accumulate_step), for memory.
 RECIPE = {"batch_frames": 9000, "max_batch": 32, "learning_rate": 3e-4, "warmup": 1000, "lr_half_life": 100000, "grad_clip": 10.0,
           "gan_start": 8000, "gan_ratio": 0.7, "gan_ramp": 3000, "feature_matching": 30.0, "gan_scale_max": 2000.0,
           "crop_samples": 8192, "crops": 2, "teacher_hold": 3000, "teacher_ramp": 7000, "teacher_final": 0.0, "validation_size": 32,
-          "seed": 20261113, "weights": WEIGHTS}
+          "seed": 20261113, "weights": WEIGHTS, "micro_batch_frames": None}
 SAVE_EVERY, LOG_EVERY = 1000, 10
 
 
@@ -192,11 +193,13 @@ def main(argv=None):
     parser.add_argument("--recipe", type=Path, help="JSON changing keys of the recipe, for small runs")
     parser.add_argument("--device", default=default_device())
     parser.add_argument("--max-seconds", type=float, default=math.inf, help="save and stop after this long")
+    parser.add_argument("--save-every", type=int, default=SAVE_EVERY, help="steps between saved states (each saves "
+                        "last.pt after a validation)")
     parser.add_argument("--modal", action="store_true", help="train on Modal; the paths are then in its Volume")
     argv = sys.argv[1:] if argv is None else list(argv)
     args = parser.parse_args(argv)
-    if args.steps < 1 or args.max_seconds <= 0:
-        parser.error("steps and the time limit must be positive")
+    if args.steps < 1 or args.max_seconds <= 0 or args.save_every < 1:
+        parser.error("steps, the time limit and the steps between saves must be positive")
     if args.resume and (args.init_from or args.identity or args.config or args.voices or args.recipe):
         parser.error("--resume continues a run as it was: no --init-from, --identity, --config, --voices or --recipe")
     if args.init_from and args.voices:
@@ -307,15 +310,20 @@ def train(args):
     previous = signal.signal(signal.SIGINT, interrupt) if handled else None
     try:
         while step < args.steps:
-            batch = collate([training[pool[i]] for i in sampler.next()], args.device)
-            metrics = optimize_step(system, critics, optimizer, critic_optimizer, batch, step, recipe)
+            parts = split_batch(sampler.next(), training.lengths, recipe.get("micro_batch_frames"))
+            if len(parts) == 1:
+                batch = collate([training[pool[i]] for i in parts[0]], args.device)
+                metrics = optimize_step(system, critics, optimizer, critic_optimizer, batch, step, recipe)
+            else:
+                batches = [collate([training[pool[i]] for i in part], args.device) for part in parts]
+                metrics = accumulate_step(system, critics, optimizer, critic_optimizer, batches, step, recipe)
             step += 1
             for key, value in metrics.items():
                 window[key] += value
             window_steps += 1
             elapsed = time.monotonic() - start
             stop = bool(interrupted) or elapsed >= args.max_seconds or step == args.steps
-            keep = stop or step % SAVE_EVERY == 0
+            keep = stop or step % args.save_every == 0
             if step % LOG_EVERY == 0 or keep:
                 if cuda:
                     torch.cuda.synchronize()

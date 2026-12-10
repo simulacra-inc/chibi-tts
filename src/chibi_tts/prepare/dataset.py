@@ -131,6 +131,12 @@ def split_manifests(rows, folder):
     return paths
 
 
+# On the CPU a batch of the recipe's 9000 frames takes about 11 GB, and Muse's VM gives its processes 5.5 GiB. Measured
+# on a 4-vCPU AMD EPYC 9B45 (2026-12-10), training alone on add-voice's 1373 clips: 4.97 GB at most at 3000 frames
+# a part, which inside add-voice's process went past 5.5 GiB, and 3.89 GB at 2000, both 6.6 s a step.
+CPU_MICRO_BATCH_FRAMES = 2000
+
+
 class Local:
     """Runs every step on this computer: the teacher with speech.cpp, or with chibi-tts-teacher on the CPU (``teacher``,
     with ``threads``), the rest with PyTorch. ``yomi`` and ``words`` are chibi-yomi's checkpoint folder and English word
@@ -180,16 +186,20 @@ class Local:
     def train(self, run, annotations, config, steps, init_from, identity):
         """``init_from`` with the voices of ``config`` trained on ``annotations`` up to step ``steps`` as the checkpoint
         ``identity``, or the run continued."""
-        from ..train import main as train
+        from ..train import default_device, main as train
         run = Path(run)
+        # On the CPU a step takes several seconds, and a VM may be replaced in the middle of the hours training takes.
         arguments = ["--train", annotations / "train.jsonl", "--validation", annotations / "validation.jsonl", "--output", run,
-                     "--steps", steps]
+                     "--steps", steps, "--save-every", 100]
         if (run / "last.pt").exists():
             arguments += ["--resume", run / "last.pt"]
         else:
             (run.parent / "run-config.json").write_text(json.dumps(config.to_dict(), indent=1))
             (run.parent / "identity.json").write_text(json.dumps(identity, ensure_ascii=False, indent=1))
             arguments += ["--init-from", init_from, "--config", run.parent / "run-config.json", "--identity", run.parent / "identity.json"]
+            if default_device() == "cpu":
+                (run.parent / "recipe.json").write_text(json.dumps({"micro_batch_frames": CPU_MICRO_BATCH_FRAMES}))
+                arguments += ["--recipe", run.parent / "recipe.json"]
         train([str(a) for a in arguments])
 
 
