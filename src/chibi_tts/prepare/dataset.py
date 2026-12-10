@@ -132,22 +132,24 @@ def split_manifests(rows, folder):
 
 
 class Local:
-    """Runs every step on this computer: the teacher with speech.cpp, the rest with PyTorch. ``yomi`` and ``words`` are
-    chibi-yomi's checkpoint folder and English word dictionary, which read the texts."""
+    """Runs every step on this computer: the teacher with speech.cpp, or with chibi-tts-teacher on the CPU (``teacher``,
+    with ``threads``), the rest with PyTorch. ``yomi`` and ``words`` are chibi-yomi's checkpoint folder and English word
+    dictionary, which read the texts."""
 
-    def __init__(self, yomi, words, log=print, device="cpu"):
+    def __init__(self, yomi, words, log=print, device="cpu", teacher="speech.cpp", threads=None):
         self.yomi, self.words, self.log, self.device = Path(yomi), Path(words), log, device
+        self.teacher, self.threads = teacher, threads
 
     def make_voice(self, references, folder):
         from .teacher import make_voice
         voice = Path(folder) / "voice.gguf"
         if not voice.exists():
-            make_voice(references, voice)
+            make_voice(references, voice, self.teacher)
         return voice
 
     def speak(self, jobs, voice_files, folder):
         from .teacher import speak
-        return speak(jobs, voice_files, folder, self.log)
+        return speak(jobs, voice_files, folder, self.log, self.teacher, self.threads)
 
     def check(self, manifest, output):
         from .align import PhoneRecognizer

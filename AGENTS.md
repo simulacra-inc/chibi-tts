@@ -13,7 +13,8 @@ wasm or the browser belongs here.
   `train.py` and `evaluate.py` read it; `losses.py` what training minimizes; `voice.py` add-voice; `cli.py` the one
   command `chibi-tts`; `modal/` the Modal app and the official teacher there; `corpus/` the teacher's sentences (CC0).
 - `src/chibi_tts/prepare/`: the steps that make training data, a module each: `teacher.py` (the teacher and its
-  check), `features.py`, `align.py`, `annotate.py`, and `dataset.py` (the steps in order).
+  check; speech.cpp on the GPU, or chibi-tts-teacher on the CPU for `add-voice --teacher chibi-tts-teacher`),
+  `features.py`, `align.py`, `annotate.py`, and `dataset.py` (the steps in order).
 - chibi-yomi, a uv Git dependency, reads every text; a command that reads text takes its checkpoint folder and its
   English word dictionary (`--yomi`, `--yomi-words`).
 - `tests/`: `conftest.py` and a `test_<module>.py` per module. Data, runs, checkpoints and audio stay out of Git.

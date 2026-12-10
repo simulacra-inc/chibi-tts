@@ -36,6 +36,7 @@ import torch
 
 from . import config as checkpoint
 from .prepare.dataset import SPLITS, Local, make_teacher_data, read_jsonl, split_manifests, write_jsonl
+from .prepare.teacher import TEACHERS
 
 STEPS = ("reference", "texts", "teacher", "data", "train", "model")
 PREVIEWS = ("おはよう。今日は少し寒いから、上着を持っていってね。", "明日の会議は、午後三時から第二会議室で行われる予定です。")
@@ -92,14 +93,23 @@ def main(argv=None):
     parser.add_argument("--set", action="append", default=[], metavar="VOICE=RADIANS", help="a voice's phase noise by ear")
     parser.add_argument("--stop-after", choices=STEPS)
     parser.add_argument("--modal", action="store_true", help="run the steps on Modal instead of this computer")
+    parser.add_argument("--teacher", choices=TEACHERS, default="speech.cpp",
+                        help="the teacher on this computer: Irodori-TTS v4.1-Small with speech.cpp on the GPU, or "
+                        "Irodori-TTS v4.1-Small-MF at 8 steps with chibi-tts-teacher on the CPU")
+    parser.add_argument("--teacher-threads", type=int, help="chibi-tts-teacher's threads (default: every CPU the "
+                        "system reports; fewer when the CPU time is capped below that, as on Muse's VM, where 2 is fastest)")
     args = parser.parse_args(argv)
     if not args.voice.replace("-", "").replace("_", "").isalnum() or not args.voice.isascii():
         parser.error("--voice may hold letters, digits, - and _ only")
+    if args.modal and args.teacher != "speech.cpp":
+        parser.error("--modal runs the official Irodori-TTS; --teacher is for this computer")
+    if args.teacher_threads is not None and args.teacher != "chibi-tts-teacher":
+        parser.error("--teacher-threads is for --teacher chibi-tts-teacher")
     if args.modal:
         from .modal.app import add_voice_on_modal
         add_voice_on_modal(args)
     else:
-        add_voice(args, Local(args.yomi, args.yomi_words))
+        add_voice(args, Local(args.yomi, args.yomi_words, teacher=args.teacher, threads=args.teacher_threads))
 
 
 def voice_identity(card, voice):

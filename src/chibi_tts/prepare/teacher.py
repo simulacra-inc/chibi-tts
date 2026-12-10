@@ -2,7 +2,10 @@
 
 On this computer Irodori-TTS speaks the texts, run by speech.cpp (https://github.com/nyosegawa/speech.cpp) on the GPU
 (Metal on a Mac, Vulkan on Linux); the model is fetched the first time it is used. On Modal the official Irodori-TTS
-speaks them (modal/irodori.py).
+speaks them (modal/irodori.py). On a computer without a GPU, chibi-tts-teacher
+(https://github.com/simulacra-inc/chibi-tts-teacher) runs Irodori-TTS v4.1-Small-MF at 8 steps on the CPU instead; it
+reads the model file speech.cpp fetches and answers as speech.cpp's worker does. A voice file of either teacher holds
+the recording's latent of the codec the two models share, so either one reads it.
 
 The check: the phoneme recogniser of the annotation step hears each clip without its text, and its phonemes are compared
 with chibi-yomi's reading of the text (devoiced vowels count as plain ones). A clip fails when more than ``MAX_PER`` of
@@ -18,10 +21,15 @@ import subprocess
 from ..text import PHONE_SET, reading
 
 TEACHER = "irodori-tts"            # Irodori-TTS v4.1-Small, the model the published voices were made with
+CPU_TEACHER = "irodori-tts-mf"     # Irodori-TTS v4.1-Small-MF, which samples in 8 steps instead of 40
+CPU_STEPS = 8
+TEACHERS = ("speech.cpp", "chibi-tts-teacher")
 PEAK = 0.95
 INSTALL = ("chibi-tts runs the teacher with speech.cpp, which is not installed. Install it with\n"
            "  curl -fsSL https://raw.githubusercontent.com/nyosegawa/speech.cpp/main/install.sh | sh\n"
            "or run the steps on Modal with --modal.")
+INSTALL_CPU = ("--teacher chibi-tts-teacher runs the command chibi-tts-teacher, which is not on PATH. Build it from\n"
+               "https://github.com/simulacra-inc/chibi-tts-teacher and put build/chibi-tts-teacher on PATH.")
 
 
 def speech():
@@ -31,22 +39,46 @@ def speech():
     return command
 
 
-class Worker:
-    """A ``speech worker`` process, which keeps a model loaded and answers JSON Lines."""
+def voice_model(teacher):
+    """The speech.cpp model whose ``speech voice`` makes ``teacher``'s voice files; the CPU teacher's spares a second
+    model fetched only for its codec."""
+    return CPU_TEACHER if teacher == "chibi-tts-teacher" else TEACHER
 
-    def __init__(self, model, *options):
-        self.process = subprocess.Popen([speech(), "worker", model, *options], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+
+def worker_command(teacher, voice_options, threads=None):
+    """``(command, name)``: the worker process of ``teacher`` and the name the manifest records for its clips."""
+    if teacher == "speech.cpp":
+        return [speech(), "worker", TEACHER, *voice_options], f"speech.cpp {TEACHER}"
+    if teacher != "chibi-tts-teacher":
+        raise ValueError(f"the teachers are {', '.join(TEACHERS)}, not {teacher}")
+    program = shutil.which("chibi-tts-teacher")
+    if program is None:
+        raise SystemExit(INSTALL_CPU)
+    pulled = subprocess.run([speech(), "pull", CPU_TEACHER], check=True, stdout=subprocess.PIPE, text=True).stdout.strip().splitlines()
+    command = [program, "worker", pulled[-1], "--steps", str(CPU_STEPS), *voice_options]
+    if threads:
+        command += ["--threads", str(threads)]
+    return command, f"chibi-tts-teacher {CPU_TEACHER} {CPU_STEPS} steps"
+
+
+class Worker:
+    """A worker process (``speech worker`` or ``chibi-tts-teacher worker``), which keeps a model loaded and answers
+    JSON Lines."""
+
+    def __init__(self, command):
+        self.name = Path(command[0]).name
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         text=True, encoding="utf-8", bufsize=1)
         ready = self._read()
         if ready["type"] != "ready":
-            raise RuntimeError(f"speech worker {model} did not start: {ready.get('error')}")
+            raise RuntimeError(f"{' '.join(map(str, command[:3]))} did not start: {ready.get('error')}")
         self.sample_rate = ready["model"].get("sample_rate")
         self.count = 0
 
     def _read(self):
         line = self.process.stdout.readline()
         if not line:
-            raise RuntimeError(f"speech worker stopped (exit {self.process.wait()})")
+            raise RuntimeError(f"{self.name} worker stopped (exit {self.process.wait()})")
         return json.loads(line)
 
     def _send(self, message):
@@ -69,7 +101,7 @@ class Worker:
             elif answer["type"] == "end":
                 return np.frombuffer(b"".join(pcm), dtype="<i2").astype(np.float32) / 32768, answer
             elif answer["type"] in ("error", "cancelled"):
-                raise RuntimeError(f"speech worker: {answer.get('error', answer['type'])}")
+                raise RuntimeError(f"{self.name} worker: {answer.get('error', answer['type'])}")
 
     def close(self):
         if self.process.poll() is None:
@@ -83,10 +115,10 @@ class Worker:
         self.close()
 
 
-def make_voice(references, output):
+def make_voice(references, output, teacher="speech.cpp"):
     """The teacher's voice file from one or more recordings of the voice."""
     Path(output).parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([speech(), "voice", TEACHER, *map(str, references), str(output)], check=True)
+    subprocess.run([speech(), "voice", voice_model(teacher), *map(str, references), str(output)], check=True)
 
 
 def to_24k(samples, rate):
@@ -98,9 +130,10 @@ def to_24k(samples, rate):
     return audio * (PEAK / peak) if peak > 0 else audio
 
 
-def speak(jobs, voice_files, folder, log=print):
-    """Speak ``jobs`` (rows of ``teacher_jobs``) into ``folder``: wav48/ as the teacher gave it, wav24/ for
-    training and manifest.jsonl, one row per clip. Clips already in the manifest are kept."""
+def speak(jobs, voice_files, folder, log=print, teacher="speech.cpp", threads=None):
+    """Speak ``jobs`` (rows of ``teacher_jobs``) into ``folder`` with ``teacher`` (one of ``TEACHERS``; ``threads``
+    for chibi-tts-teacher): wav48/ as the teacher gave it, wav24/ for training and manifest.jsonl, one row per clip.
+    Clips already in the manifest are kept."""
     import soundfile as sf
     folder = Path(folder)
     (folder / "wav48").mkdir(parents=True, exist_ok=True)
@@ -111,7 +144,8 @@ def speak(jobs, voice_files, folder, log=print):
     if not jobs:
         return manifest
     voices = sorted({job["voice_id"] for job in jobs})
-    with Worker(TEACHER, *[a for v in voices for a in ("--add-voice", f"{v}={voice_files[v]}")]) as worker, \
+    command, name = worker_command(teacher, [a for v in voices for a in ("--add-voice", f"{v}={voice_files[v]}")], threads)
+    with Worker(command) as worker, \
             manifest.open("a", encoding="utf-8") as stream:
         for number, job in enumerate(jobs, 1):
             samples, end = worker.request({"type": "synthesize", "text": job["text"], "voice": job["voice_id"], "seed": job["seed"]})
@@ -119,7 +153,7 @@ def speak(jobs, voice_files, folder, log=print):
             audio = to_24k(samples, worker.sample_rate)
             sf.write(folder / "wav24" / f"{job['id']}.wav", audio, 24000, subtype="PCM_16")
             row = {**{k: v for k, v in job.items() if k != "voices"}, "audio": f"wav24/{job['id']}.wav",
-                   "teacher_model": f"speech.cpp {TEACHER}", "seconds": round(len(audio) / 24000, 3), "stop": end["stop"]}
+                   "teacher_model": name, "seconds": round(len(audio) / 24000, 3), "stop": end["stop"]}
             stream.write(json.dumps(row, ensure_ascii=False) + "\n")
             stream.flush()
             if number % 25 == 0 or number == len(jobs):

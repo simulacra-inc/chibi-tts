@@ -1,4 +1,4 @@
-"""The teacher and its check, with a stand-in for speech.cpp's worker."""
+"""The teacher and its check, with a stand-in for speech.cpp and chibi-tts-teacher."""
 import os
 from pathlib import Path
 import stat
@@ -12,12 +12,18 @@ from chibi_tts.prepare.dataset import read_jsonl, teacher_jobs
 from conftest import Reader
 
 
+# Both commands: each writes its arguments to <name>.args beside itself.
 FAKE_SPEECH = textwrap.dedent('''\
     #!{python}
     import base64, json, sys
+    from pathlib import Path
     import numpy as np
+    Path(sys.argv[0] + ".args").write_text(json.dumps(sys.argv[1:]))
     if sys.argv[1] == "voice":
         open(sys.argv[-1], "wb").write(b"voice")
+        sys.exit(0)
+    if sys.argv[1] == "pull":
+        print("/models/" + sys.argv[2] + ".gguf")
         sys.exit(0)
     model = sys.argv[2]
     rate = 48000
@@ -72,11 +78,13 @@ class WorkerTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.root = Path(self.directory.name)
-        speech = self.root / "bin" / "speech"
-        speech.parent.mkdir()
-        speech.write_text(FAKE_SPEECH.format(python=sys.executable))
-        speech.chmod(speech.stat().st_mode | stat.S_IEXEC)
-        patcher = patch.dict(os.environ, {"PATH": f"{speech.parent}{os.pathsep}{os.environ['PATH']}"})
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        for name in ("speech", "chibi-tts-teacher"):
+            command = self.bin / name
+            command.write_text(FAKE_SPEECH.format(python=sys.executable))
+            command.chmod(command.stat().st_mode | stat.S_IEXEC)
+        patcher = patch.dict(os.environ, {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"})
         patcher.start()
         self.addCleanup(patcher.stop)
         self.addCleanup(self.directory.cleanup)
@@ -99,3 +107,23 @@ class WorkerTests(unittest.TestCase):
         from chibi_tts.prepare import teacher
         teacher.make_voice([self.root / "me.wav"], self.root / "voices" / "me.gguf")
         self.assertEqual((self.root / "voices" / "me.gguf").read_bytes(), b"voice")
+
+    def test_the_cpu_teacher_runs_the_model_speech_cpp_fetches_and_its_clips_say_which_teacher_made_them(self):
+        import json
+        from chibi_tts.prepare import teacher
+        jobs = teacher_jobs([{"text_id": f"t{n}", "text": "文。", "split": "train"} for n in range(2)], ["v"])
+        folder = self.root / "teacher"
+        teacher.speak(jobs[:1], {"v": self.root / "v.gguf"}, folder, log=lambda _: None)
+        teacher.speak(jobs, {"v": self.root / "v.gguf"}, folder, log=lambda _: None, teacher="chibi-tts-teacher", threads=2)
+        arguments = json.loads((self.bin / "chibi-tts-teacher.args").read_text())
+        self.assertEqual(arguments[:2], ["worker", f"/models/{teacher.CPU_TEACHER}.gguf"])
+        self.assertIn(f"v={self.root / 'v.gguf'}", arguments)
+        self.assertEqual(arguments[arguments.index("--threads") + 1], "2")
+        first, second = read_jsonl(folder / "manifest.jsonl")
+        self.assertNotEqual(first["teacher_model"], second["teacher_model"])
+
+    def test_the_cpu_teachers_voice_file_comes_from_the_model_it_runs(self):
+        import json
+        from chibi_tts.prepare import teacher
+        teacher.make_voice([self.root / "me.wav"], self.root / "voices" / "me.gguf", "chibi-tts-teacher")
+        self.assertEqual(json.loads((self.bin / "speech.args").read_text())[:2], ["voice", teacher.CPU_TEACHER])

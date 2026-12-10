@@ -56,7 +56,8 @@ self-attention with rotary positions, a depthwise convolution and a feed-forward
   [chibi-yomi](https://github.com/simulacra-inc/chibi-yomi) with its checkpoint and English word dictionary; a CPU is
   enough.
 - Making data and training also need the `data` extra, and either [speech.cpp](https://github.com/nyosegawa/speech.cpp)
-  to run the teacher on this computer or a [Modal](https://modal.com) account (the `modal` extra).
+  to run the teacher on this computer or a [Modal](https://modal.com) account (the `modal` extra). `add-voice` on a
+  computer without a GPU also needs [chibi-tts-teacher](https://github.com/simulacra-inc/chibi-tts-teacher).
 
 ## Install
 
@@ -114,6 +115,13 @@ sentences of the corpus in that voice, and the model learns it with clips of its
 uv run chibi-tts add-voice --voice me --reference me.wav --base base/ --work work/me \
     --yomi chibi-yomi-base --yomi-words words.tsv
 ```
+
+On a computer without a GPU, `--teacher chibi-tts-teacher` has
+[chibi-tts-teacher](https://github.com/simulacra-inc/chibi-tts-teacher) read the sentences on the CPU with
+Irodori-TTS v4.1-Small-MF at 8 steps, a faster model than the default teacher. speech.cpp is still needed to fetch the
+model and to make the voice file. On a 4-vCPU AMD EPYC (Zen 5) machine it speaks 1.6 seconds of speech per second;
+`--teacher-threads` sets its threads, and where the CPU time is capped below the CPUs the system reports, fewer threads
+run faster.
 
 To run a model you trained, or one with a voice you added, in the browser, convert it and load it with
 [chibi-runtime](https://github.com/simulacra-inc/chibi-runtime#your-own-model).
