@@ -108,7 +108,7 @@ class WorkerTests(unittest.TestCase):
         teacher.make_voice([self.root / "me.wav"], self.root / "voices" / "me.gguf")
         self.assertEqual((self.root / "voices" / "me.gguf").read_bytes(), b"voice")
 
-    def test_the_cpu_teacher_runs_the_model_speech_cpp_fetches_and_its_clips_say_which_teacher_made_them(self):
+    def test_the_cpu_teacher_runs_the_model_it_fetches_and_its_clips_say_which_teacher_made_them(self):
         import json
         from chibi_tts.prepare import teacher
         jobs = teacher_jobs([{"text_id": f"t{n}", "text": "文。", "split": "train"} for n in range(2)], ["v"])
@@ -122,8 +122,9 @@ class WorkerTests(unittest.TestCase):
         first, second = read_jsonl(folder / "manifest.jsonl")
         self.assertNotEqual(first["teacher_model"], second["teacher_model"])
 
-    def test_the_cpu_teachers_voice_file_comes_from_the_model_it_runs(self):
+    def test_the_cpu_teacher_makes_its_voice_file_from_the_model_it_runs_without_speech_cpp(self):
         import json
         from chibi_tts.prepare import teacher
+        (self.bin / "speech").unlink()
         teacher.make_voice([self.root / "me.wav"], self.root / "voices" / "me.gguf", "irodori-cpu")
-        self.assertEqual(json.loads((self.bin / "speech.args").read_text())[:2], ["voice", teacher.CPU_TEACHER])
+        self.assertEqual(json.loads((self.bin / "irodori-cpu.args").read_text())[:3], ["voice", "--model", teacher.CPU_TEACHER])

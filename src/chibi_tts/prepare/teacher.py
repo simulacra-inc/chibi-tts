@@ -3,9 +3,9 @@
 On this computer Irodori-TTS speaks the texts, run by speech.cpp (https://github.com/nyosegawa/speech.cpp) on the GPU
 (Metal on a Mac, Vulkan on Linux); the model is fetched the first time it is used. On Modal the official Irodori-TTS
 speaks them (modal/irodori.py). On a computer without a GPU, irodori-cpu
-(https://github.com/simulacra-inc/irodori-cpu) runs Irodori-TTS v5-Small-MF at 4 steps on the CPU instead; it
-reads the model file speech.cpp fetches and answers as speech.cpp's worker does. A voice file of either teacher holds
-the recording's latent of the codec the two models share, so either one reads it.
+(https://github.com/simulacra-inc/irodori-cpu) runs Irodori-TTS v5-Small-MF at 4 steps on the CPU instead, and fetches
+the model and makes the voice files itself, so speech.cpp is not needed there; it answers as speech.cpp's worker does.
+A voice file of either teacher holds the recording's latent of the codec the two models share, so either one reads it.
 
 The check: the phoneme recogniser of the annotation step hears each clip without its text, and its phonemes are compared
 with chibi-yomi's reading of the text (devoiced vowels count as plain ones). A clip fails when more than ``MAX_PER`` of
@@ -30,8 +30,8 @@ PEAK = 0.95
 INSTALL = ("chibi-tts runs the teacher with speech.cpp, which is not installed. Install it with\n"
            "  curl -fsSL https://raw.githubusercontent.com/nyosegawa/speech.cpp/main/install.sh | sh\n"
            "or run the steps on Modal with --modal.")
-INSTALL_CPU = ("--teacher irodori-cpu runs the command irodori-cpu, which is not on PATH. Build it from\n"
-               "https://github.com/simulacra-inc/irodori-cpu and put build/irodori-cpu on PATH.")
+INSTALL_CPU = ("--teacher irodori-cpu runs the command irodori-cpu, which is not on PATH. Install it with the\n"
+               "install.sh of https://github.com/simulacra-inc/irodori-cpu, or build it and put build/irodori-cpu on PATH.")
 
 
 def speech():
@@ -41,10 +41,11 @@ def speech():
     return command
 
 
-def voice_model(teacher):
-    """The speech.cpp model whose ``speech voice`` makes ``teacher``'s voice files; the CPU teacher's spares a second
-    model fetched only for its codec."""
-    return CPU_TEACHER if teacher == "irodori-cpu" else TEACHER
+def irodori_cpu():
+    command = shutil.which("irodori-cpu")
+    if command is None:
+        raise SystemExit(INSTALL_CPU)
+    return command
 
 
 def worker_command(teacher, voice_options, threads=None):
@@ -53,10 +54,8 @@ def worker_command(teacher, voice_options, threads=None):
         return [speech(), "worker", TEACHER, *voice_options], f"speech.cpp {TEACHER}"
     if teacher != "irodori-cpu":
         raise ValueError(f"the teachers are {', '.join(TEACHERS)}, not {teacher}")
-    program = shutil.which("irodori-cpu")
-    if program is None:
-        raise SystemExit(INSTALL_CPU)
-    pulled = subprocess.run([speech(), "pull", CPU_TEACHER], check=True, stdout=subprocess.PIPE, text=True).stdout.strip().splitlines()
+    program = irodori_cpu()
+    pulled = subprocess.run([program, "pull", CPU_TEACHER], check=True, stdout=subprocess.PIPE, text=True).stdout.strip().splitlines()
     command = [program, "worker", pulled[-1], "--steps", str(CPU_STEPS), *voice_options]
     if threads:
         command += ["--threads", str(threads)]
@@ -120,7 +119,12 @@ class Worker:
 def make_voice(references, output, teacher="speech.cpp"):
     """The teacher's voice file from one or more recordings of the voice."""
     Path(output).parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([speech(), "voice", voice_model(teacher), *map(str, references), str(output)], check=True)
+    if teacher == "irodori-cpu":
+        # The model the teacher runs gives the codec's encoder, so no second file is fetched for it.
+        command = [irodori_cpu(), "voice", "--model", CPU_TEACHER]
+    else:
+        command = [speech(), "voice", TEACHER]
+    subprocess.run([*command, *map(str, references), str(output)], check=True)
 
 
 def to_24k(samples, rate):
