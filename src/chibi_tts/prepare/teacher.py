@@ -2,8 +2,8 @@
 
 On this computer Irodori-TTS speaks the texts, run by speech.cpp (https://github.com/nyosegawa/speech.cpp) on the GPU
 (Metal on a Mac, Vulkan on Linux); the model is fetched the first time it is used. On Modal the official Irodori-TTS
-speaks them (modal/irodori.py). On a computer without a GPU, chibi-tts-teacher
-(https://github.com/simulacra-inc/chibi-tts-teacher) runs Irodori-TTS v4.1-Small-MF at 8 steps on the CPU instead; it
+speaks them (modal/irodori.py). On a computer without a GPU, irodori-cpu
+(https://github.com/simulacra-inc/irodori-cpu) runs Irodori-TTS v5-Small-MF at 4 steps on the CPU instead; it
 reads the model file speech.cpp fetches and answers as speech.cpp's worker does. A voice file of either teacher holds
 the recording's latent of the codec the two models share, so either one reads it.
 
@@ -21,15 +21,17 @@ import subprocess
 from ..text import PHONE_SET, reading
 
 TEACHER = "irodori-tts"            # Irodori-TTS v4.1-Small, the model the published voices were made with
-CPU_TEACHER = "irodori-tts-mf"     # Irodori-TTS v4.1-Small-MF, which samples in 8 steps instead of 40
-CPU_STEPS = 8
-TEACHERS = ("speech.cpp", "chibi-tts-teacher")
+CPU_TEACHER = "irodori-tts-v5-mf:f16"     # Irodori-TTS v5-Small-MF, which samples in 4 steps instead of 40
+# On 158 sentences in one voice (2026-12-11) the check failed 5 clips at 4 steps and 4 at 8, mostly the same ones and
+# mostly other readings of the text (鈴の音 as すずのね); 8 steps took 1.3 times as long.
+CPU_STEPS = 4
+TEACHERS = ("speech.cpp", "irodori-cpu")
 PEAK = 0.95
 INSTALL = ("chibi-tts runs the teacher with speech.cpp, which is not installed. Install it with\n"
            "  curl -fsSL https://raw.githubusercontent.com/nyosegawa/speech.cpp/main/install.sh | sh\n"
            "or run the steps on Modal with --modal.")
-INSTALL_CPU = ("--teacher chibi-tts-teacher runs the command chibi-tts-teacher, which is not on PATH. Build it from\n"
-               "https://github.com/simulacra-inc/chibi-tts-teacher and put build/chibi-tts-teacher on PATH.")
+INSTALL_CPU = ("--teacher irodori-cpu runs the command irodori-cpu, which is not on PATH. Build it from\n"
+               "https://github.com/simulacra-inc/irodori-cpu and put build/irodori-cpu on PATH.")
 
 
 def speech():
@@ -42,27 +44,27 @@ def speech():
 def voice_model(teacher):
     """The speech.cpp model whose ``speech voice`` makes ``teacher``'s voice files; the CPU teacher's spares a second
     model fetched only for its codec."""
-    return CPU_TEACHER if teacher == "chibi-tts-teacher" else TEACHER
+    return CPU_TEACHER if teacher == "irodori-cpu" else TEACHER
 
 
 def worker_command(teacher, voice_options, threads=None):
     """``(command, name)``: the worker process of ``teacher`` and the name the manifest records for its clips."""
     if teacher == "speech.cpp":
         return [speech(), "worker", TEACHER, *voice_options], f"speech.cpp {TEACHER}"
-    if teacher != "chibi-tts-teacher":
+    if teacher != "irodori-cpu":
         raise ValueError(f"the teachers are {', '.join(TEACHERS)}, not {teacher}")
-    program = shutil.which("chibi-tts-teacher")
+    program = shutil.which("irodori-cpu")
     if program is None:
         raise SystemExit(INSTALL_CPU)
     pulled = subprocess.run([speech(), "pull", CPU_TEACHER], check=True, stdout=subprocess.PIPE, text=True).stdout.strip().splitlines()
     command = [program, "worker", pulled[-1], "--steps", str(CPU_STEPS), *voice_options]
     if threads:
         command += ["--threads", str(threads)]
-    return command, f"chibi-tts-teacher {CPU_TEACHER} {CPU_STEPS} steps"
+    return command, f"irodori-cpu {CPU_TEACHER} {CPU_STEPS} steps"
 
 
 class Worker:
-    """A worker process (``speech worker`` or ``chibi-tts-teacher worker``), which keeps a model loaded and answers
+    """A worker process (``speech worker`` or ``irodori-cpu worker``), which keeps a model loaded and answers
     JSON Lines."""
 
     def __init__(self, command):
@@ -132,7 +134,7 @@ def to_24k(samples, rate):
 
 def speak(jobs, voice_files, folder, log=print, teacher="speech.cpp", threads=None):
     """Speak ``jobs`` (rows of ``teacher_jobs``) into ``folder`` with ``teacher`` (one of ``TEACHERS``; ``threads``
-    for chibi-tts-teacher): wav48/ as the teacher gave it, wav24/ for training and manifest.jsonl, one row per clip.
+    for irodori-cpu): wav48/ as the teacher gave it, wav24/ for training and manifest.jsonl, one row per clip.
     Clips already in the manifest are kept."""
     import soundfile as sf
     folder = Path(folder)

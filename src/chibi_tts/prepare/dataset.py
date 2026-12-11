@@ -138,7 +138,7 @@ CPU_MICRO_BATCH_FRAMES = 2000
 
 
 class Local:
-    """Runs every step on this computer: the teacher with speech.cpp, or with chibi-tts-teacher on the CPU (``teacher``,
+    """Runs every step on this computer: the teacher with speech.cpp, or with irodori-cpu on the CPU (``teacher``,
     with ``threads``), the rest with PyTorch. ``yomi`` and ``words`` are chibi-yomi's checkpoint folder and English word
     dictionary, which read the texts."""
 

@@ -1,4 +1,4 @@
-"""The teacher and its check, with a stand-in for speech.cpp and chibi-tts-teacher."""
+"""The teacher and its check, with a stand-in for speech.cpp and irodori-cpu."""
 import os
 from pathlib import Path
 import stat
@@ -80,7 +80,7 @@ class WorkerTests(unittest.TestCase):
         self.root = Path(self.directory.name)
         self.bin = self.root / "bin"
         self.bin.mkdir()
-        for name in ("speech", "chibi-tts-teacher"):
+        for name in ("speech", "irodori-cpu"):
             command = self.bin / name
             command.write_text(FAKE_SPEECH.format(python=sys.executable))
             command.chmod(command.stat().st_mode | stat.S_IEXEC)
@@ -114,8 +114,8 @@ class WorkerTests(unittest.TestCase):
         jobs = teacher_jobs([{"text_id": f"t{n}", "text": "文。", "split": "train"} for n in range(2)], ["v"])
         folder = self.root / "teacher"
         teacher.speak(jobs[:1], {"v": self.root / "v.gguf"}, folder, log=lambda _: None)
-        teacher.speak(jobs, {"v": self.root / "v.gguf"}, folder, log=lambda _: None, teacher="chibi-tts-teacher", threads=2)
-        arguments = json.loads((self.bin / "chibi-tts-teacher.args").read_text())
+        teacher.speak(jobs, {"v": self.root / "v.gguf"}, folder, log=lambda _: None, teacher="irodori-cpu", threads=2)
+        arguments = json.loads((self.bin / "irodori-cpu.args").read_text())
         self.assertEqual(arguments[:2], ["worker", f"/models/{teacher.CPU_TEACHER}.gguf"])
         self.assertIn(f"v={self.root / 'v.gguf'}", arguments)
         self.assertEqual(arguments[arguments.index("--threads") + 1], "2")
@@ -125,5 +125,5 @@ class WorkerTests(unittest.TestCase):
     def test_the_cpu_teachers_voice_file_comes_from_the_model_it_runs(self):
         import json
         from chibi_tts.prepare import teacher
-        teacher.make_voice([self.root / "me.wav"], self.root / "voices" / "me.gguf", "chibi-tts-teacher")
+        teacher.make_voice([self.root / "me.wav"], self.root / "voices" / "me.gguf", "irodori-cpu")
         self.assertEqual(json.loads((self.bin / "speech.args").read_text())[:2], ["voice", teacher.CPU_TEACHER])
