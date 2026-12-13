@@ -3,7 +3,7 @@
 On this computer Irodori-TTS speaks the texts, run by speech.cpp (https://github.com/nyosegawa/speech.cpp) on the GPU
 (Metal on a Mac, Vulkan on Linux); the model is fetched the first time it is used. On Modal the official Irodori-TTS
 speaks them (modal/irodori.py). On a computer without a GPU, irodori-cpu
-(https://github.com/simulacra-inc/irodori-cpu) runs Irodori-TTS v5-Small-MF at 4 steps on the CPU instead, and fetches
+(https://github.com/nyosegawa/irodori-cpu) runs Irodori-TTS v5-Small-MF at 4 steps on the CPU instead, and fetches
 the model and makes the voice files itself, so speech.cpp is not needed there; it answers as speech.cpp's worker does.
 A voice file of either teacher holds the recording's latent of the codec the two models share, so either one reads it.
 
@@ -30,8 +30,8 @@ PEAK = 0.95
 INSTALL = ("chibi-tts runs the teacher with speech.cpp, which is not installed. Install it with\n"
            "  curl -fsSL https://raw.githubusercontent.com/nyosegawa/speech.cpp/main/install.sh | sh\n"
            "or run the steps on Modal with --modal.")
-INSTALL_CPU = ("--teacher irodori-cpu runs the command irodori-cpu, which is not on PATH. Install it with the\n"
-               "install.sh of https://github.com/simulacra-inc/irodori-cpu, or build it and put build/irodori-cpu on PATH.")
+INSTALL_CPU = ("--teacher irodori-cpu runs the command irodori-cpu, which is not on PATH. Install it with\n"
+               "  curl -fsSL https://raw.githubusercontent.com/nyosegawa/irodori-cpu/main/install.sh | sh")
 
 
 def speech():

@@ -57,7 +57,7 @@ self-attention with rotary positions, a depthwise convolution and a feed-forward
   enough.
 - Making data and training also need the `data` extra, and either [speech.cpp](https://github.com/nyosegawa/speech.cpp)
   to run the teacher on this computer or a [Modal](https://modal.com) account (the `modal` extra). `add-voice` on a
-  computer without a GPU needs [irodori-cpu](https://github.com/simulacra-inc/irodori-cpu) instead of speech.cpp.
+  computer without a GPU needs [irodori-cpu](https://github.com/nyosegawa/irodori-cpu) instead of speech.cpp.
 
 ## Install
 
@@ -117,10 +117,10 @@ uv run chibi-tts add-voice --voice me --reference me.wav --base base/ --work wor
 ```
 
 On a computer without a GPU, `--teacher irodori-cpu` has
-[irodori-cpu](https://github.com/simulacra-inc/irodori-cpu) read the sentences on the CPU with
+[irodori-cpu](https://github.com/nyosegawa/irodori-cpu) read the sentences on the CPU with
 Irodori-TTS v5-Small-MF at 4 steps, a faster model than the default teacher. irodori-cpu also fetches the model and
-makes the voice file, so speech.cpp is not needed. On a 4-vCPU AMD EPYC (Zen 5) machine it speaks 2.2 seconds of
-speech per second; `--teacher-threads` sets its threads, and where the CPU time is capped below the CPUs the system
+makes the voice file, so speech.cpp is not needed. On a 4-vCPU AMD EPYC 9B45 it speaks 2.7 seconds of speech per
+second (irodori-cpu's README, 2026-12-13); `--teacher-threads` sets its threads, and where the CPU time is capped below the CPUs the system
 reports, fewer threads run faster.
 
 To run a model you trained, or one with a voice you added, in the browser, convert it and load it with
