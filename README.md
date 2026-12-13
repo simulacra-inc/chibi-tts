@@ -120,8 +120,13 @@ On a computer without a GPU, `--teacher irodori-cpu` has
 [irodori-cpu](https://github.com/nyosegawa/irodori-cpu) read the sentences on the CPU with
 Irodori-TTS v5-Small-MF at 4 steps, a faster model than the default teacher. irodori-cpu also fetches the model and
 makes the voice file, so speech.cpp is not needed. On a 4-vCPU AMD EPYC 9B45 it speaks 2.7 seconds of speech per
-second (irodori-cpu's README, 2026-12-13); `--teacher-threads` sets its threads, and where the CPU time is capped below the CPUs the system
-reports, fewer threads run faster.
+second (irodori-cpu's README, 2026-12-13); `--teacher-precision int8` is about 2.7 times as fast on a CPU with
+AVX512_VNNI. `--teacher-threads` sets its threads, and where the CPU time is capped below the CPUs the system reports,
+fewer threads run faster.
+
+`--minutes 25` stops the run after about 25 minutes, keeping what is done, with exit status 75; the same command
+continues it. On Muse's VM, where a process stopped soon after its agent stopped waiting on a command, the agent runs
+the command in the foreground again until it exits with 0.
 
 To run a model you trained, or one with a voice you added, in the browser, convert it and load it with
 [chibi-runtime](https://github.com/simulacra-inc/chibi-runtime#your-own-model).

@@ -1,11 +1,19 @@
 """Adding a voice: the sentences and clips it uses, its identity, and the measure that sets its phase noise."""
+import argparse
 from collections import Counter
+import json
+import math
+from pathlib import Path
+import tempfile
+import time
 import unittest
 import numpy as np
+from chibi_tts import config
 from chibi_tts.prepare.dataset import read_jsonl
-from chibi_tts.voice import CORPUS, choose_replay, choose_texts, voice_identity
-import math
-from chibi_tts.voice import BANDS, choose, period_sameness
+from chibi_tts.text import annotation_identity
+from chibi_tts.train import TRAINING_FORMAT, atomic_save
+from chibi_tts.voice import BANDS, CORPUS, UNFINISHED, add_voice, choose, choose_replay, choose_texts, period_sameness, voice_identity
+from conftest import small_config
 
 
 class SentenceTests(unittest.TestCase):
@@ -85,3 +93,65 @@ class PhaseNoiseTests(unittest.TestCase):
                                                                                     0.4: [0.99, 0.97, 0.83, 0.64]}}), 0.0)
         # When no depth reaches it, the strongest one tried.
         self.assertEqual(choose({"teacher": [0.9, 0.5, 0.4, 0.3], "student": student}), 1.4)
+
+
+class StoppedRunTests(unittest.TestCase):
+    """A run of add-voice that stops before its end, and the same command continuing it, with a stand-in for the
+    steps' work."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        root = Path(self.directory.name)
+        c = small_config()
+        (root / "base" / "model").mkdir(parents=True)
+        self.base = {"format": TRAINING_FORMAT, "input": annotation_identity(), "config": c.to_dict(), "step": 10}
+        atomic_save(self.base, root / "base" / "last.pt")
+        card = {"format": config.FORMAT, "model": config.MODEL, "name": "base", "version": "1", "license": "Apache-2.0",
+                "source": {"repository": "test"}, "data": [{"name": "synthetic"}], "step": 10, "input": config.input_identity(),
+                **c.to_dict()}
+        (root / "base" / "model" / "config.json").write_text(json.dumps(card))
+        # What the earlier steps leave behind, so that the run goes straight to training.
+        work = root / "work"
+        (work / "reference").mkdir(parents=True)
+        (work / "reference" / "preview-1.wav").write_bytes(b"")
+        (work / "teacher").mkdir()
+        (work / "teacher" / "manifest.ok.jsonl").write_text("")
+        (work / "data" / "annotations").mkdir(parents=True)
+        (work / "data" / "annotations" / "summary.json").write_text(
+            json.dumps({"splits": {split: {"accepted_by_voice": {}} for split in ("train", "validation", "test")}}))
+        self.args = argparse.Namespace(voice="me", reference=[], base=root / "base", work=work, yomi=root, yomi_words=root,
+                                       sentences=3, held_out=1, steps=5, set=[], stop_after=None, minutes=None)
+
+    def backend(self, reached=None, wait=0):
+        """Training stops at step ``reached`` (the last one when None); making the voice takes ``wait`` seconds."""
+        base = self.base
+
+        class Backend:
+            def make_voice(self, references, folder):
+                time.sleep(wait)
+                return folder / "voice.gguf"
+
+            def features(self, folder, voices):
+                return folder / "annotations"
+
+            def train(self, run, annotations, config, steps, init_from, identity):
+                run.mkdir(parents=True, exist_ok=True)
+                atomic_save({**base, "step": steps if reached is None else reached}, run / "last.pt")
+        return Backend()
+
+    def add_voice(self, backend, **changes):
+        with self.assertRaises(SystemExit) as stop:
+            add_voice(argparse.Namespace(**{**vars(self.args), **changes}), backend)
+        return stop.exception.code
+
+    def test_training_that_stops_before_its_last_step_writes_no_model_and_the_same_command_finishes_it(self):
+        self.assertEqual(self.add_voice(self.backend(reached=12)), UNFINISHED)
+        self.assertFalse((self.args.work / "model").exists())
+        self.assertEqual(self.add_voice(self.backend(), stop_after="train"), 0)
+
+    def test_a_run_past_its_minutes_stops_where_it_is(self):
+        started = time.monotonic()
+        self.assertEqual(self.add_voice(self.backend(wait=30), minutes=0.002), UNFINISHED)
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertFalse((self.args.work / "run").exists())

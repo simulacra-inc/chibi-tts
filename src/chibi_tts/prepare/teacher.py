@@ -25,6 +25,9 @@ CPU_TEACHER = "irodori-tts-v5-mf:f16"     # Irodori-TTS v5-Small-MF, which sampl
 # On 158 sentences in one voice (2026-12-11) the check failed 5 clips at 4 steps and 4 at 8, mostly the same ones and
 # mostly other readings of the text (鈴の音 as すずのね); 8 steps took 1.3 times as long.
 CPU_STEPS = 4
+# irodori-cpu's precisions of the DiT and the codec. On 20 sentences on a 4-vCPU AMD EPYC 9B45 capped at 1.5 CPUs
+# (irodori-cpu's README, 2026-12-13) int8 spoke 5.5 seconds a second and f32 2.0, with a CER of 1.24% against 1.74%.
+PRECISIONS = ("f32", "bf16", "int8")
 TEACHERS = ("speech.cpp", "irodori-cpu")
 PEAK = 0.95
 INSTALL = ("chibi-tts runs the teacher with speech.cpp, which is not installed. Install it with\n"
@@ -48,7 +51,7 @@ def irodori_cpu():
     return command
 
 
-def worker_command(teacher, voice_options, threads=None):
+def worker_command(teacher, voice_options, threads=None, precision="f32"):
     """``(command, name)``: the worker process of ``teacher`` and the name the manifest records for its clips."""
     if teacher == "speech.cpp":
         return [speech(), "worker", TEACHER, *voice_options], f"speech.cpp {TEACHER}"
@@ -56,10 +59,10 @@ def worker_command(teacher, voice_options, threads=None):
         raise ValueError(f"the teachers are {', '.join(TEACHERS)}, not {teacher}")
     program = irodori_cpu()
     pulled = subprocess.run([program, "pull", CPU_TEACHER], check=True, stdout=subprocess.PIPE, text=True).stdout.strip().splitlines()
-    command = [program, "worker", pulled[-1], "--steps", str(CPU_STEPS), *voice_options]
+    command = [program, "worker", pulled[-1], "--steps", str(CPU_STEPS), "--precision", precision, *voice_options]
     if threads:
         command += ["--threads", str(threads)]
-    return command, f"irodori-cpu {CPU_TEACHER} {CPU_STEPS} steps"
+    return command, f"irodori-cpu {CPU_TEACHER} {CPU_STEPS} steps {precision}"
 
 
 class Worker:
@@ -136,10 +139,10 @@ def to_24k(samples, rate):
     return audio * (PEAK / peak) if peak > 0 else audio
 
 
-def speak(jobs, voice_files, folder, log=print, teacher="speech.cpp", threads=None):
+def speak(jobs, voice_files, folder, log=print, teacher="speech.cpp", threads=None, precision="f32"):
     """Speak ``jobs`` (rows of ``teacher_jobs``) into ``folder`` with ``teacher`` (one of ``TEACHERS``; ``threads``
-    for irodori-cpu): wav48/ as the teacher gave it, wav24/ for training and manifest.jsonl, one row per clip.
-    Clips already in the manifest are kept."""
+    and ``precision`` for irodori-cpu): wav48/ as the teacher gave it, wav24/ for training and manifest.jsonl, one row
+    per clip. Clips already in the manifest are kept."""
     import soundfile as sf
     folder = Path(folder)
     (folder / "wav48").mkdir(parents=True, exist_ok=True)
@@ -150,7 +153,7 @@ def speak(jobs, voice_files, folder, log=print, teacher="speech.cpp", threads=No
     if not jobs:
         return manifest
     voices = sorted({job["voice_id"] for job in jobs})
-    command, name = worker_command(teacher, [a for v in voices for a in ("--add-voice", f"{v}={voice_files[v]}")], threads)
+    command, name = worker_command(teacher, [a for v in voices for a in ("--add-voice", f"{v}={voice_files[v]}")], threads, precision)
     with Worker(command) as worker, \
             manifest.open("a", encoding="utf-8") as stream:
         for number, job in enumerate(jobs, 1):

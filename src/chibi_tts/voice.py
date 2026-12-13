@@ -16,7 +16,8 @@
    theirs), written into the checkpoint model/.
 
 The base is a folder with last.pt (a training state), model/ (its published checkpoint) and replay/ (clips of its
-voices with manifest.jsonl). Every step keeps what it has written in ``--work``.
+voices with manifest.jsonl). Every step keeps what it has written in ``--work``. Ctrl-C, or ``--minutes`` running out,
+stops the run where it is (training first saves its state) with exit status 75; the same command continues it.
 
 Phase noise: a pulse train through a filter repeats the same waveform every period, while a recorded voice changes
 shape a little from one period to the next above about 1 kHz; a voice whose student repeats more than its teacher
@@ -30,15 +31,17 @@ import dataclasses
 import hashlib
 import json
 from pathlib import Path
+import signal
 import time
 
 import torch
 
 from . import config as checkpoint
 from .prepare.dataset import SPLITS, Local, make_teacher_data, read_jsonl, split_manifests, write_jsonl
-from .prepare.teacher import TEACHERS
+from .prepare.teacher import PRECISIONS, TEACHERS
 
 STEPS = ("reference", "texts", "teacher", "data", "train", "model")
+UNFINISHED = 75     # EX_TEMPFAIL: stopped before the end; the same command continues
 PREVIEWS = ("おはよう。今日は少し寒いから、上着を持っていってね。", "明日の会議は、午後三時から第二会議室で行われる予定です。")
 CORPUS = Path(__file__).resolve().parent / "corpus" / "texts.jsonl"
 
@@ -98,18 +101,25 @@ def main(argv=None):
                         "Irodori-TTS v5-Small-MF at 4 steps with irodori-cpu on the CPU")
     parser.add_argument("--teacher-threads", type=int, help="irodori-cpu's threads (default: every CPU the "
                         "system reports; fewer when the CPU time is capped below that, as on Muse's VM, where 2 is fastest)")
+    parser.add_argument("--teacher-precision", choices=PRECISIONS, help="irodori-cpu's precision (default f32, the "
+                        "closest to the official model; int8 is about 2.7 times as fast and needs AVX512_VNNI)")
+    parser.add_argument("--minutes", type=float, help="stop after about this long, keeping what is done, with exit "
+                        "status 75; the same command continues")
     args = parser.parse_args(argv)
     if not args.voice.replace("-", "").replace("_", "").isalnum() or not args.voice.isascii():
         parser.error("--voice may hold letters, digits, - and _ only")
-    if args.modal and args.teacher != "speech.cpp":
-        parser.error("--modal runs the official Irodori-TTS; --teacher is for this computer")
-    if args.teacher_threads is not None and args.teacher != "irodori-cpu":
-        parser.error("--teacher-threads is for --teacher irodori-cpu")
+    if args.modal and (args.teacher != "speech.cpp" or args.minutes is not None):
+        parser.error("--modal runs the official Irodori-TTS on Modal; --teacher and --minutes are for this computer")
+    if (args.teacher_threads is not None or args.teacher_precision) and args.teacher != "irodori-cpu":
+        parser.error("--teacher-threads and --teacher-precision are for --teacher irodori-cpu")
+    if args.minutes is not None and args.minutes <= 0:
+        parser.error("--minutes must be positive")
     if args.modal:
         from .modal.app import add_voice_on_modal
         add_voice_on_modal(args)
     else:
-        add_voice(args, Local(args.yomi, args.yomi_words, teacher=args.teacher, threads=args.teacher_threads))
+        add_voice(args, Local(args.yomi, args.yomi_words, teacher=args.teacher, threads=args.teacher_threads,
+                              precision=args.teacher_precision or "f32"))
 
 
 def voice_identity(card, voice):
@@ -119,13 +129,34 @@ def voice_identity(card, voice):
                                      "use": f"the teacher's voice of {voice}"}]}
 
 
+class Unfinished(Exception):
+    """Training returned before its last step: stopped by Ctrl-C or by the time limit."""
+
+
 def add_voice(args, backend):
-    from .train import model_from_state, read_state, save_checkpoint
     started = time.time()
 
     def log(message):
         print(f"[{time.time() - started:7.1f}s] {message}", flush=True)
     backend.log = log
+    if args.minutes:
+        # Muse's VM keeps a process only while its agent waits on a command (2026-12-12: a background loop stopped
+        # within a minute of the agent's last command), so a run there goes in parts that each end in time. The limit
+        # stops the run as Ctrl-C does; training then saves its state.
+        signal.signal(signal.SIGALRM, lambda *_: signal.raise_signal(signal.SIGINT))
+        signal.setitimer(signal.ITIMER_REAL, args.minutes * 60)
+    try:
+        run_steps(args, backend, log)
+    except (KeyboardInterrupt, Unfinished):
+        log("stopped before the end; run the same command again to continue")
+        raise SystemExit(UNFINISHED)
+    finally:
+        if args.minutes:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+
+
+def run_steps(args, backend, log):
+    from .train import model_from_state, read_state, save_checkpoint
     work, voice = args.work.expanduser(), args.voice
 
     def done(step):
@@ -188,6 +219,8 @@ def add_voice(args, backend):
     finished = (run / "last.pt").exists() and read_state(run / "last.pt")["step"] >= target
     if not finished:
         backend.train(run, annotations, config, target, args.base / "last.pt", identity)
+        if read_state(run / "last.pt")["step"] < target:
+            raise Unfinished
     done("train")
 
     # 6. Phase noise and the model.

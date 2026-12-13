@@ -114,13 +114,16 @@ class WorkerTests(unittest.TestCase):
         jobs = teacher_jobs([{"text_id": f"t{n}", "text": "文。", "split": "train"} for n in range(2)], ["v"])
         folder = self.root / "teacher"
         teacher.speak(jobs[:1], {"v": self.root / "v.gguf"}, folder, log=lambda _: None)
-        teacher.speak(jobs, {"v": self.root / "v.gguf"}, folder, log=lambda _: None, teacher="irodori-cpu", threads=2)
+        teacher.speak(jobs, {"v": self.root / "v.gguf"}, folder, log=lambda _: None, teacher="irodori-cpu", threads=2,
+                      precision="int8")
         arguments = json.loads((self.bin / "irodori-cpu.args").read_text())
         self.assertEqual(arguments[:2], ["worker", f"/models/{teacher.CPU_TEACHER}.gguf"])
         self.assertIn(f"v={self.root / 'v.gguf'}", arguments)
         self.assertEqual(arguments[arguments.index("--threads") + 1], "2")
+        self.assertEqual(arguments[arguments.index("--precision") + 1], "int8")
         first, second = read_jsonl(folder / "manifest.jsonl")
         self.assertNotEqual(first["teacher_model"], second["teacher_model"])
+        self.assertIn("int8", second["teacher_model"])
 
     def test_the_cpu_teacher_makes_its_voice_file_from_the_model_it_runs_without_speech_cpp(self):
         import json

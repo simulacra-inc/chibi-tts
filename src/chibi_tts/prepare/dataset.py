@@ -139,12 +139,12 @@ CPU_MICRO_BATCH_FRAMES = 2000
 
 class Local:
     """Runs every step on this computer: the teacher with speech.cpp, or with irodori-cpu on the CPU (``teacher``,
-    with ``threads``), the rest with PyTorch. ``yomi`` and ``words`` are chibi-yomi's checkpoint folder and English word
-    dictionary, which read the texts."""
+    with ``threads`` and ``precision``), the rest with PyTorch. ``yomi`` and ``words`` are chibi-yomi's checkpoint
+    folder and English word dictionary, which read the texts."""
 
-    def __init__(self, yomi, words, log=print, device="cpu", teacher="speech.cpp", threads=None):
+    def __init__(self, yomi, words, log=print, device="cpu", teacher="speech.cpp", threads=None, precision="f32"):
         self.yomi, self.words, self.log, self.device = Path(yomi), Path(words), log, device
-        self.teacher, self.threads = teacher, threads
+        self.teacher, self.threads, self.precision = teacher, threads, precision
 
     def make_voice(self, references, folder):
         from .teacher import make_voice
@@ -155,7 +155,7 @@ class Local:
 
     def speak(self, jobs, voice_files, folder):
         from .teacher import speak
-        return speak(jobs, voice_files, folder, self.log, self.teacher, self.threads)
+        return speak(jobs, voice_files, folder, self.log, self.teacher, self.threads, self.precision)
 
     def check(self, manifest, output):
         from .align import PhoneRecognizer
