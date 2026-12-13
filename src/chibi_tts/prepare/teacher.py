@@ -110,6 +110,10 @@ class Worker:
     def close(self):
         if self.process.poll() is None:
             self.process.stdin.close()
+            # A request stopped by Ctrl-C is still being answered: unread, its audio fills the pipe and the worker
+            # waits on it while this waits on the worker.
+            for _ in self.process.stdout:
+                pass
             self.process.wait()
 
     def __enter__(self):

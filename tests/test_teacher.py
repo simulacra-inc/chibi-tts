@@ -103,6 +103,19 @@ class WorkerTests(unittest.TestCase):
         self.assertAlmostEqual(float(np.abs(wave).max()), teacher.PEAK, places=3)
         self.assertEqual(sf.info(folder / "wav48" / "t0_v.wav").samplerate, 48000)
 
+    def test_a_worker_closed_in_the_middle_of_its_answers_stops(self):
+        import threading
+        from chibi_tts.prepare import teacher
+        worker = teacher.Worker([str(self.bin / "speech"), "worker", "model"])
+        for n in range(8):                  # more audio than a pipe holds, none of it read, as after Ctrl-C
+            worker._send({"type": "synthesize", "id": str(n), "text": "文。", "voice": "v", "seed": n})
+        worker.process.stdin.flush()
+        closing = threading.Thread(target=worker.close, daemon=True)
+        closing.start()
+        closing.join(30)
+        self.assertFalse(closing.is_alive())
+        self.assertEqual(worker.process.returncode, 0)
+
     def test_a_voice_file_is_made_from_the_recording(self):
         from chibi_tts.prepare import teacher
         teacher.make_voice([self.root / "me.wav"], self.root / "voices" / "me.gguf")
