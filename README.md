@@ -124,10 +124,6 @@ second (irodori-cpu's README, 2026-12-13); `--teacher-precision int8` is about 2
 AVX512_VNNI. `--teacher-threads` sets its threads, and where the CPU time is capped below the CPUs the system reports,
 fewer threads run faster.
 
-`--minutes 25` stops the run after about 25 minutes, keeping what is done, with exit status 75; the same command
-continues it. On Muse's VM, where a process stopped soon after its agent stopped waiting on a command, the agent runs
-the command in the foreground again until it exits with 0.
-
 To run a model you trained, or one with a voice you added, in the browser, convert it and load it with
 [chibi-runtime](https://github.com/simulacra-inc/chibi-runtime#your-own-model).
 

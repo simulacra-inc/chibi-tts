@@ -131,9 +131,9 @@ def split_manifests(rows, folder):
     return paths
 
 
-# On the CPU a batch of the recipe's 9000 frames takes about 11 GB, and Muse's VM gives its processes 5.5 GiB. Measured
-# on a 4-vCPU AMD EPYC 9B45 (2026-12-10), training alone on add-voice's 1373 clips: 4.97 GB at most at 3000 frames
-# a part, which inside add-voice's process went past 5.5 GiB, and 3.89 GB at 2000, both 6.6 s a step.
+# On the CPU a batch of the recipe's 9000 frames takes about 11 GB. Measured on a 4-vCPU AMD EPYC 9B45 (2026-12-10),
+# training alone on add-voice's 1373 clips: 4.97 GB at most at 3000 frames a part, which inside add-voice's process
+# went past 5.5 GiB, and 3.89 GB at 2000, both 6.6 s a step.
 CPU_MICRO_BATCH_FRAMES = 2000
 
 

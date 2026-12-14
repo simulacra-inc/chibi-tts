@@ -5,7 +5,6 @@ import json
 import math
 from pathlib import Path
 import tempfile
-import time
 import unittest
 import numpy as np
 from chibi_tts import config
@@ -121,15 +120,14 @@ class StoppedRunTests(unittest.TestCase):
         (work / "data" / "annotations" / "summary.json").write_text(
             json.dumps({"splits": {split: {"accepted_by_voice": {}} for split in ("train", "validation", "test")}}))
         self.args = argparse.Namespace(voice="me", reference=[], base=root / "base", work=work, yomi=root, yomi_words=root,
-                                       sentences=3, held_out=1, steps=5, set=[], stop_after=None, minutes=None)
+                                       sentences=3, held_out=1, steps=5, set=[], stop_after=None)
 
-    def backend(self, reached=None, wait=0):
-        """Training stops at step ``reached`` (the last one when None); making the voice takes ``wait`` seconds."""
+    def backend(self, reached=None):
+        """Training stops at step ``reached`` (the last one when None)."""
         base = self.base
 
         class Backend:
             def make_voice(self, references, folder):
-                time.sleep(wait)
                 return folder / "voice.gguf"
 
             def features(self, folder, voices):
@@ -149,9 +147,3 @@ class StoppedRunTests(unittest.TestCase):
         self.assertEqual(self.add_voice(self.backend(reached=12)), UNFINISHED)
         self.assertFalse((self.args.work / "model").exists())
         self.assertEqual(self.add_voice(self.backend(), stop_after="train"), 0)
-
-    def test_a_run_past_its_minutes_stops_where_it_is(self):
-        started = time.monotonic()
-        self.assertEqual(self.add_voice(self.backend(wait=30), minutes=0.002), UNFINISHED)
-        self.assertLess(time.monotonic() - started, 10)
-        self.assertFalse((self.args.work / "run").exists())
