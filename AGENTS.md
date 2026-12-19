@@ -51,6 +51,13 @@ wasm or the browser belongs here.
   hf repos tag create simulacra-inc/chibi-tts v0.1.0
   git tag v0.1.0 && git push origin v0.1.0
   ```
+- `base/` there is what `add-voice` starts from for the released checkpoint: `last.pt` and `replay/` of
+  `runs/bases/main-l1` with the released checkpoint as `model/`, put together in one folder and uploaded. The base's own
+  `model/config.json` names the earlier repository it was converted from, and stays here.
+
+  ```sh
+  hf upload simulacra-inc/chibi-tts runs/upload/base base
+  ```
 
 ## Workflow
 

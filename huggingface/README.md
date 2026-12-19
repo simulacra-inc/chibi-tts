@@ -25,6 +25,7 @@ learned from the speech of a larger model, Irodori-TTS v4.1-Small. The code and 
 | `model.safetensors`, `config.json` | The checkpoint for the `chibi_tts` Python package, float32 (18.2 MB) |
 | `chibi-runtime/chibi-tts-int8.gguf` | For [chibi-runtime](https://github.com/simulacra-inc/chibi-runtime) in the browser, int8 weights (5.1 MB) |
 | `chibi-runtime/chibi-tts-int4.gguf` | The same with int4 weights (3.1 MB) |
+| `base/` | What `chibi-tts add-voice` starts from: the training state `last.pt` (87.1 MB), the checkpoint again under `model/`, and 1,120 of the training clips under `replay/` (344 MB) |
 
 The GGUF files run only with chibi-runtime. Reading text also needs chibi-yomi's checkpoint and English word
 dictionary, from [simulacra-inc/chibi-yomi](https://huggingface.co/simulacra-inc/chibi-yomi).
@@ -60,6 +61,13 @@ const speaker = await load("chibi-tts");                     // reads the text w
 const { audio, sampleRate } = speaker.speak("今日はいい天気ですね。", { voice: "mio" });
 ```
 
+To add a voice from a recording, `chibi-tts add-voice` of the
+[GitHub repository](https://github.com/simulacra-inc/chibi-tts#training) starts from the files under `base/`:
+
+```sh
+hf download simulacra-inc/chibi-tts --include "base/*" --local-dir .
+```
+
 ## Benchmarks
 
 A phoneme recognizer listened, without the text, to the 191 held-out test sentences of the training data, and the
@@ -89,5 +97,5 @@ chibi-runtime reads text with chibi-yomi and speaks it 57.1 (yamato) and 60.9 (m
 
 ## License
 
-The weights and the code are under the Apache License 2.0. The code began from
+The weights, the files under `base/` and the code are under the Apache License 2.0. The code began from
 [tiny-voca](https://github.com/n4ze3m/tiny-voca) (Apache-2.0) by Muhammed Nazeem (n4ze3m).

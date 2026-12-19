@@ -14,7 +14,7 @@
   <img alt="Python 3.11 or later" src="assets/badges/python.svg">
 </p>
 
-chibi-tts is in development, and its weights are not published yet.
+The weights are at [simulacra-inc/chibi-tts](https://huggingface.co/simulacra-inc/chibi-tts) on Hugging Face.
 
 ## Benchmarks
 
@@ -111,7 +111,11 @@ uv run chibi-tts checkpoint runs/ab/last.pt runs/ab/model
 sentences of the corpus in that voice, and the model learns it with clips of its own voices mixed in.
 `--stop-after reference` stops after two sentences in the new voice, so that you can listen to it first.
 
+`--base` is the folder of the model that gets the voice: its training state `last.pt`, its checkpoint `model/` and
+clips of its own voices under `replay/`. The published model's is in its Hugging Face repository, 450 MB:
+
 ```sh
+uv run hf download simulacra-inc/chibi-tts --include "base/*" --local-dir .
 uv run chibi-tts add-voice --voice me --reference me.wav --base base/ --work work/me \
     --yomi chibi-yomi-base --yomi-words words.tsv
 ```
