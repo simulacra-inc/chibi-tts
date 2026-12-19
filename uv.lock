@@ -703,7 +703,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "chibi-yomi", git = "ssh://git@github.com/simulacra-inc/chibi-yomi.git" },
+    { name = "chibi-yomi", git = "https://github.com/simulacra-inc/chibi-yomi.git" },
     { name = "faster-whisper", marker = "extra == 'evaluate'", specifier = ">=1.0,<2" },
     { name = "huggingface-hub", marker = "extra == 'data'", specifier = ">=0.34,<2" },
     { name = "librosa", marker = "extra == 'data'", specifier = ">=0.10.2,<1" },
@@ -730,7 +730,7 @@ dev = [
 [[package]]
 name = "chibi-yomi"
 version = "0.1.0"
-source = { git = "ssh://git@github.com/simulacra-inc/chibi-yomi.git#d288b12e09e1121acf4976894041ff1a7b8344a5" }
+source = { git = "https://github.com/simulacra-inc/chibi-yomi.git#d288b12e09e1121acf4976894041ff1a7b8344a5" }
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },

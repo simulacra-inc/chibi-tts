@@ -26,7 +26,7 @@ chibi-tts = "chibi_tts.cli:main"
 dev = ["pytest>=8", "chibi-tts[data,modal]"]
 
 [tool.uv.sources]
-chibi-yomi = { git = "ssh://git@github.com/simulacra-inc/chibi-yomi.git" }
+chibi-yomi = { git = "https://github.com/simulacra-inc/chibi-yomi.git" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
