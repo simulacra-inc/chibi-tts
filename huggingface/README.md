@@ -79,7 +79,7 @@ phonemes it heard were compared with chibi-yomi's reading of each sentence:
 | [Irodori-TTS v4.1-Small](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small), the teacher | 0.67% | 1.29% |
 
 chibi-tts says the reading it is given, while the teacher reads the text on its own. In Chrome on an Apple M5,
-chibi-runtime reads text with chibi-yomi and speaks it 57.1 (yamato) and 60.9 (mio) times faster than real time.
+chibi-runtime reads text with chibi-yomi and speaks it 103.2 (yamato) and 105.4 (mio) times faster than real time.
 
 ## Training data
 

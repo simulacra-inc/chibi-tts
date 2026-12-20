@@ -32,11 +32,11 @@ thread.
 |---|---|---|
 | Phoneme error rate, chibi-tts | 0.43% | 0.73% |
 | Phoneme error rate, teacher | 0.67% | 1.29% |
-| Times faster than real time, relaxed SIMD | 57.1× | 60.9× |
-| Times faster than real time, SIMD | 40.9× | 43.3× |
+| Times faster than real time, relaxed SIMD | 103.2× | 105.4× |
+| Times faster than real time, SIMD | 47.2× | 48.7× |
 
 chibi-tts says the reading it is given, while the teacher reads the text on its own. The SIMD row is for browsers
-without relaxed SIMD. In the browser the voice model takes 10.3 MB of WebAssembly memory, and chibi-yomi 10.7 MB.
+without relaxed SIMD. In the browser the voice model takes 10.3 MB of WebAssembly memory, and chibi-yomi 11.1 MB.
 
 ## Architecture
 
