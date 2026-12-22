@@ -70,7 +70,14 @@ uv sync
 ## Quick start
 
 A checkpoint is a folder with `model.safetensors` and `config.json`. The same text with the same seed gives the same
-samples.
+samples. The released checkpoints of chibi-tts and chibi-yomi, and chibi-yomi's English word dictionary, are
+downloaded with the [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli):
+
+```sh
+hf download simulacra-inc/chibi-tts model.safetensors config.json --local-dir chibi-tts-small
+hf download simulacra-inc/chibi-yomi model.safetensors config.json --local-dir chibi-yomi-base
+hf download simulacra-inc/chibi-yomi words.tsv --local-dir .
+```
 
 ```python
 from chibi_tts.infer import load, speak
